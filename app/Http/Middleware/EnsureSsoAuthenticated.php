@@ -2,6 +2,7 @@
 
 namespace App\Http\Middleware;
 
+use App\Services\ApiKeyService;
 use App\Services\PasswordLoginService;
 use App\Services\SsoTicket;
 use App\Services\SsoUrl;
@@ -39,6 +40,18 @@ class EnsureSsoAuthenticated
         // 短链兼容：仅"根路径 + ?local=true"放行到隐藏登录页渲染（不构成其它路径的绕过）
         if (($path === '/' || $path === '') && $request->query('local') === 'true') {
             return $next($request);
+        }
+
+        // Cookie 自动化接口（/api/cookie/*）：凭 API Key 放行。
+        // 浏览器扩展等自动化调用方无法走交互式登录，携带 X-API-Key（或
+        // Authorization: Bearer / ?apikey=）即可访问；已登录会话同样可用。
+        // 最小权限：仅此路径组接受 API Key，其余 API 仍须会话票据
+        if (str_starts_with($path, 'api/cookie')) {
+            $apiKeys = app(ApiKeyService::class);
+            $key = $apiKeys->extractFromRequest($request);
+            if ($key !== null && $apiKeys->verify($key)) {
+                return $next($request);
+            }
         }
 
         $user = SsoTicket::verify($request->cookie(SsoTicket::COOKIE));
