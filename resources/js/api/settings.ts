@@ -52,9 +52,9 @@ export const testMailConnection = () => {
     }).then((res) => res.json());
 };
 
-/** 密码登录（非 SSO）状态：设置页据此显示/隐藏"修改密码"卡片（未开启恒 false） */
-export const getPasswordLoginStatus = () => {
-    return fetch('/api/settings/password-login/status').then((res) => res.json());
+/** 安全设置状态：设置页据此显示"安全"分组（密码登录/SSO 未开启则整组隐藏） */
+export const getSecurityStatus = () => {
+    return fetch('/api/settings/security/status').then((res) => res.json());
 };
 
 /** 修改密码登录密码（需当前密码；功能未开启时后端 404） */
@@ -75,6 +75,27 @@ export const changePasswordLogin = async (currentPassword: string, newPassword: 
         const err: any = new Error(data.message ?? 'Failed to change password');
         err.errors = data.errors;
         throw err;
+    }
+    return data;
+};
+
+/** 查看接口 API Key（Cookie 等自动化接口凭证，首次查看自动生成） */
+export const getApiKey = () => {
+    return fetch('/api/settings/api-key').then((res) => res.json());
+};
+
+/** 轮换接口 API Key（旧密钥立即失效） */
+export const rotateApiKey = async () => {
+    const res = await fetch('/api/settings/api-key/rotate', {
+        method: 'POST',
+        headers: {
+            'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({}),
+    });
+    const data = await res.json();
+    if (!res.ok) {
+        throw new Error(data.message ?? 'Failed to rotate API key');
     }
     return data;
 };

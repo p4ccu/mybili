@@ -85,9 +85,10 @@ class PasswordLoginTest extends TestCase
         $this->get('/auth/logout')->assertStatus(404);
 
         // 设置页"修改密码"入口不出现：状态恒 false、修改接口 404
-        $this->getJson('/api/settings/password-login/status')
+        $this->getJson('/api/settings/security/status')
             ->assertStatus(200)
-            ->assertJsonPath('enabled', false);
+            ->assertJsonPath('password_login_enabled', false)
+            ->assertJsonPath('sso_enabled', false);
         $this->postJson('/api/settings/password-login', [
             'current_password' => 'a',
             'new_password' => 'abcdefgh',
@@ -120,13 +121,14 @@ class PasswordLoginTest extends TestCase
     public function test_status_endpoint_reports_enabled(): void
     {
         // 门禁保护：未登录 401（设置页本身在门禁后）
-        $this->getJson('/api/settings/password-login/status')->assertStatus(401);
+        $this->getJson('/api/settings/security/status')->assertStatus(401);
 
         $ticket = $this->loginAndGetTicket();
         $this->withCredentials()->withUnencryptedCookie(SsoTicket::COOKIE, $ticket)
-            ->getJson('/api/settings/password-login/status')
+            ->getJson('/api/settings/security/status')
             ->assertStatus(200)
-            ->assertJsonPath('enabled', true);
+            ->assertJsonPath('password_login_enabled', true)
+            ->assertJsonPath('sso_enabled', false);
     }
 
     // ===== 登录页与密码持久化 =====

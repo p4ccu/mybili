@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Enums\SettingKey;
+use App\Services\ApiKeyService;
 use App\Services\PasswordLoginService;
 use App\Services\SettingsService;
 use App\Services\TelegramBotService;
@@ -236,13 +237,51 @@ class SettingsController extends Controller
     }
 
     /**
-     * 密码登录（非 SSO）状态：设置页据此显示/隐藏"修改密码"卡片。
+     * 安全设置状态：设置页据此显示"安全"分组与其中卡片。
      *
-     * 功能未开启（默认）恒返回 false —— 界面隐藏入口，接口本身不泄露任何信息。
+     * - password_login_enabled：密码登录开启时显示"修改密码"卡片；
+     * - sso_enabled：SSO 开启（或密码登录开启）时显示"接口 API Key"卡片。
+     * 功能全部未开启（默认）恒 false —— 界面隐藏入口，接口不泄露任何信息。
      */
-    public function passwordLoginStatus()
+    public function securityStatus()
     {
-        return response()->json(['enabled' => (bool) config('password_login.enabled')]);
+        return response()->json([
+            'password_login_enabled' => (bool) config('password_login.enabled'),
+            'sso_enabled' => (bool) config('sso.enabled'),
+        ]);
+    }
+
+    /**
+     * 查看接口 API Key（自动化调用方凭证，如 Cookie 同步扩展）。
+     *
+     * 仅密码登录/SSO 任一开启时可用（未开启 404 不暴露）；
+     * 须携带有效登录票据（api 组门禁）。首次查看自动生成。
+     */
+    public function getApiKey()
+    {
+        abort_unless(config('sso.enabled') || config('password_login.enabled'), 404);
+
+        $service = app(ApiKeyService::class);
+
+        return response()->json([
+            'api_key' => $service->ensureKey(),
+            'file' => $service->keyFilePath(),
+        ]);
+    }
+
+    /**
+     * 轮换接口 API Key（旧密钥立即失效，调用方需同步更新）。
+     */
+    public function rotateApiKey()
+    {
+        abort_unless(config('sso.enabled') || config('password_login.enabled'), 404);
+
+        $service = app(ApiKeyService::class);
+
+        return response()->json([
+            'api_key' => $service->rotate(),
+            'file' => $service->keyFilePath(),
+        ]);
     }
 
     /**

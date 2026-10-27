@@ -724,10 +724,10 @@
             </div>
 
 
-            <!-- 安全设置分组（密码登录，非 SSO）：仅 PASSWORD_LOGIN_ENABLED=true 时显示 -->
-            <div v-show="tab === 'security'" v-if="passwordLoginEnabled" class="space-y-6 mb-6">
-                <!-- 修改登录密码 -->
-                <div class="bg-white rounded-lg shadow-lg p-6">
+            <!-- 安全设置分组（密码登录 + 接口 API Key）：功能开启才显示 -->
+            <div v-show="tab === 'security'" v-if="passwordLoginEnabled || ssoEnabled" class="space-y-6 mb-6">
+                <!-- 修改登录密码（仅密码登录开启时显示） -->
+                <div v-if="passwordLoginEnabled" class="bg-white rounded-lg shadow-lg p-6">
                     <h2 class="text-xl font-semibold mb-2 text-gray-800">
                         <span class="inline-flex items-center">
                             <svg class="w-5 h-5 mr-2 text-purple-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -769,6 +769,49 @@
                             class="w-full md:w-auto bg-gradient-to-r from-purple-500 to-pink-500 text-white py-3 px-8 rounded-lg hover:from-purple-600 hover:to-pink-600 focus:ring-2 focus:ring-purple-500 focus:ring-offset-2 transition duration-200 font-medium shadow-lg disabled:opacity-60 disabled:cursor-not-allowed">
                             {{ pwdChanging ? t('settings.security.changing') : t('settings.security.changeButton') }}
                         </button>
+                    </div>
+                </div>
+
+                <!-- 接口 API Key（Cookie 等自动化接口凭证，密码登录/SSO 开启时显示） -->
+                <div class="bg-white rounded-lg shadow-lg p-6">
+                    <h2 class="text-xl font-semibold mb-2 text-gray-800">
+                        <span class="inline-flex items-center">
+                            <svg class="w-5 h-5 mr-2 text-purple-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                                    d="M15 7a2 2 0 012 2m4 0a6 6 0 01-7.743 5.743L11 17H9v2H7v2H4a1 1 0 01-1-1v-2.586a1 1 0 01.293-.707l5.964-5.964a6 6 0 119.95-3.023z"></path>
+                            </svg>
+                            {{ t('settings.security.apiKeyTitle') }}
+                        </span>
+                    </h2>
+                    <p class="text-sm text-gray-500 mb-6 border-b border-gray-200 pb-4">{{ t('settings.security.apiKeySubtitle') }}</p>
+
+                    <div class="max-w-md space-y-4">
+                        <div>
+                            <label class="block text-sm font-medium text-gray-700 mb-1">{{ t('settings.security.apiKeyLabel') }}</label>
+                            <div class="flex items-center space-x-2">
+                                <input :value="displayedApiKey()" readonly
+                                    class="flex-1 px-4 py-3 border border-gray-300 rounded-lg bg-gray-50 text-sm font-mono text-gray-700" />
+                                <button @click="apiKeyMasked = !apiKeyMasked" :disabled="!apiKey"
+                                    class="px-4 py-3 border border-gray-300 rounded-lg text-sm text-gray-600 hover:bg-gray-50 transition duration-200 disabled:opacity-50">
+                                    {{ apiKeyMasked ? t('settings.security.apiKeyShow') : t('settings.security.apiKeyHide') }}
+                                </button>
+                            </div>
+                            <p class="text-xs text-gray-400 mt-1">{{ t('settings.security.apiKeyUsage') }}</p>
+                        </div>
+                        <div class="flex flex-wrap gap-3">
+                            <button @click="copyApiKey" :disabled="!apiKey"
+                                class="bg-gradient-to-r from-purple-500 to-pink-500 text-white py-2.5 px-6 rounded-lg hover:from-purple-600 hover:to-pink-600 transition duration-200 font-medium shadow disabled:opacity-60 disabled:cursor-not-allowed">
+                                {{ t('settings.security.apiKeyCopy') }}
+                            </button>
+                            <button @click="rotateApiKeyHandler" :disabled="apiKeyLoading"
+                                class="border border-amber-200 text-amber-600 hover:bg-amber-50 py-2.5 px-6 rounded-lg transition duration-200 font-medium disabled:opacity-60 disabled:cursor-not-allowed">
+                                {{ t('settings.security.apiKeyRotate') }}
+                            </button>
+                            <button v-if="!apiKey" @click="loadApiKey" :disabled="apiKeyLoading"
+                                class="border border-gray-200 text-gray-600 hover:bg-gray-50 py-2.5 px-6 rounded-lg transition duration-200 font-medium disabled:opacity-60">
+                                {{ t('settings.security.apiKeyLoad') }}
+                            </button>
+                        </div>
                     </div>
                 </div>
 
@@ -830,7 +873,7 @@
 
 <script lang="ts" setup>
 import { getFavList } from '@/api/fav';
-import { getSettings, saveSettings, getScheduledTasks, testTelegramConnection as testTelegramAPI, testMailConnection as testMailAPI, getPasswordLoginStatus, changePasswordLogin as changePasswordLoginAPI } from '@/api/settings';
+import { getSettings, saveSettings, getScheduledTasks, testTelegramConnection as testTelegramAPI, testMailConnection as testMailAPI, getSecurityStatus, changePasswordLogin as changePasswordLoginAPI, getApiKey, rotateApiKey } from '@/api/settings';
 import { withBase } from '@/lib/url';
 import { onMounted, ref, nextTick } from 'vue';
 import { useI18n } from 'vue-i18n';
@@ -951,16 +994,20 @@ const buildTabs = () => {
         { key: 'transcode', label: t('settings.groups.transcode') },
         { key: 'notify', label: t('settings.groups.notify') },
     ];
-    // 安全分组（密码登录，非 SSO）：仅功能开启时出现，未开启整组隐藏
-    if (passwordLoginEnabled.value) {
+    // 安全分组（密码登录/接口 API Key）：任一开启时出现，全部未开启整组隐藏
+    if (passwordLoginEnabled.value || ssoEnabled.value) {
         tabs.value.push({ key: 'security', label: t('settings.groups.security') });
     }
 };
 
-// ===== 密码登录（非 SSO）：安全分组（仅 PASSWORD_LOGIN_ENABLED=true 显示） =====
+// ===== 安全设置（密码登录 + 接口 API Key，功能开启才显示） =====
 const passwordLoginEnabled = ref(false);
+const ssoEnabled = ref(false);
 const pwdChanging = ref(false);
 const pwdForm = ref({ current: '', next: '', confirm: '' });
+const apiKey = ref('');
+const apiKeyMasked = ref(true);
+const apiKeyLoading = ref(false);
 
 const changePasswordHandler = async () => {
     if (!pwdForm.value.current) {
@@ -991,6 +1038,49 @@ const changePasswordHandler = async () => {
 
 const logoutHandler = () => {
     window.location.href = withBase('/auth/logout');
+};
+
+/** 接口 API Key：查看/复制/轮换（Cookie 等自动化接口凭证） */
+const loadApiKey = async () => {
+    apiKeyLoading.value = true;
+    try {
+        const data = await getApiKey();
+        apiKey.value = data?.api_key ?? '';
+    } catch (e: any) {
+        showNotification(t('settings.security.apiKeyLoadFailed'), true);
+    } finally {
+        apiKeyLoading.value = false;
+    }
+};
+
+const displayedApiKey = () => {
+    if (!apiKey.value) return '';
+    return apiKeyMasked.value ? apiKey.value.slice(0, 6) + '••••••••' + apiKey.value.slice(-4) : apiKey.value;
+};
+
+const copyApiKey = async () => {
+    if (!apiKey.value) return;
+    try {
+        await navigator.clipboard.writeText(apiKey.value);
+        showNotification(t('settings.security.apiKeyCopied'));
+    } catch (e: any) {
+        showNotification(t('settings.security.apiKeyCopyFailed'), true);
+    }
+};
+
+const rotateApiKeyHandler = async () => {
+    if (!window.confirm(t('settings.security.apiKeyRotateConfirm'))) return;
+    apiKeyLoading.value = true;
+    try {
+        const data = await rotateApiKey();
+        apiKey.value = data?.api_key ?? '';
+        apiKeyMasked.value = true;
+        showNotification(t('settings.security.apiKeyRotated'));
+    } catch (e: any) {
+        showNotification(t('settings.security.apiKeyRotateFailed'), true);
+    } finally {
+        apiKeyLoading.value = false;
+    }
 };
 
 // ===== 邮件推送配置（第22项） =====
@@ -1090,10 +1180,14 @@ const testTelegramConnection = async () => {
 onMounted(()=>{
     buildTabs();
 
-    // 密码登录（非 SSO）状态：开启时追加"安全"分组，未开启则整组隐藏（含修改密码入口）
-    getPasswordLoginStatus().then((data) => {
-        passwordLoginEnabled.value = !!data?.enabled;
+    // 安全设置状态（密码登录/SSO）：任一开启时出现"安全"分组，全部未开启整组隐藏
+    getSecurityStatus().then((data) => {
+        passwordLoginEnabled.value = !!data?.password_login_enabled;
+        ssoEnabled.value = !!data?.sso_enabled;
         buildTabs();
+        if (passwordLoginEnabled.value || ssoEnabled.value) {
+            loadApiKey();
+        }
     }).catch(() => { /* 状态获取失败按未开启处理，界面不显示入口 */ });
 
     getFavList().then((data)=>{
