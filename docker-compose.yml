@@ -25,6 +25,8 @@ services:
             # PASSWORD_LOGIN_FILE: /data/password-login.txt   # 密码文件（持久化卷内）
             # PASSWORD_LOGIN_TTL_HOURS: 24                    # 登录有效期（小时）
             # PASSWORD_LOGIN_BASE_PATH: /mybili               # 子路径部署前缀（根部署留空）
+            # ===== 接口 API Key（Cookie 自动化接口凭证，详见 docs/api-key.md）=====
+            # API_KEY_FILE: /data/api-key.txt                 # 密钥文件（持久化卷内）
     redis:
         image: redis
         volumes:

@@ -157,6 +157,9 @@ environment:
   `php artisan app:password-login` 查看，保存在本地持久化目录，升级不丢）
 - 登录后可在 **设置 → 安全** 修改密码（未开启时该分组隐藏）
 - 子路径部署（nginx 剥前缀）另需 `PASSWORD_LOGIN_BASE_PATH=/mybili`
+- **Cookie 同步扩展注意**：开启密码登录/SSO 后，Cookie 上传接口
+  （`/api/cookie/upload`）需携带 API Key（`X-API-Key` 请求头），
+  密钥在 **设置 → 安全 → 接口 API Key** 查看，详见 [docs/api-key.md](./docs/api-key.md)
 
 详见 [docs/password-login.md](./docs/password-login.md)。
 
