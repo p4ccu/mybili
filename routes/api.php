@@ -23,6 +23,10 @@ Route::get('/cookie/status', [CookieController::class, 'checkCookieValid']);
 Route::post('/cookie/upload', [CookieController::class, 'uploadCookieFile']);
 Route::get('/settings', [SettingsController::class, 'getSettings']);
 Route::post('/settings', [SettingsController::class, 'saveSettings']);
+// 密码登录（非 SSO）：状态查询（设置页据此显示/隐藏"修改密码"，未开启恒 false）
+Route::get('/settings/password-login/status', [SettingsController::class, 'passwordLoginStatus']);
+// 密码登录（非 SSO）：修改密码（需当前密码；未开启 404，不在设置页暴露）
+Route::post('/settings/password-login', [SettingsController::class, 'changePasswordLogin']);
 Route::post('/settings/test-telegram', [SettingsController::class, 'testTelegramConnection']);
 // 定时任务注册表元数据（任务名/中文说明/默认频率/当前配置），供定时任务配置页使用
 Route::get('/system/scheduled-tasks', [SettingsController::class, 'scheduledTasks']);

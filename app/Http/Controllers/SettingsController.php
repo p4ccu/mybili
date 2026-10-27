@@ -3,9 +3,11 @@
 namespace App\Http\Controllers;
 
 use App\Enums\SettingKey;
+use App\Services\PasswordLoginService;
 use App\Services\SettingsService;
 use App\Services\TelegramBotService;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\RateLimiter;
 
 class SettingsController extends Controller
 {
@@ -231,5 +233,52 @@ class SettingsController extends Controller
         ]);
 
         return response()->json(['message' => 'Telegram connection test successful', 'result' => $result]);
+    }
+
+    /**
+     * 密码登录（非 SSO）状态：设置页据此显示/隐藏"修改密码"卡片。
+     *
+     * 功能未开启（默认）恒返回 false —— 界面隐藏入口，接口本身不泄露任何信息。
+     */
+    public function passwordLoginStatus()
+    {
+        return response()->json(['enabled' => (bool) config('password_login.enabled')]);
+    }
+
+    /**
+     * 修改密码登录密码（设置页"安全"分组）。
+     *
+     * 安全要点（公网环境）：
+     *  - 功能未开启（默认）→ 404，不暴露入口；
+     *  - 须携带有效登录票据（api 组门禁）+ 正确的当前密码（双保险）；
+     *  - 同 IP 每分钟 5 次，防爆破当前密码；
+     *  - 改密后所有已登录票据立即失效（票据密码指纹比对，无需等 TTL）。
+     */
+    public function changePasswordLogin(Request $request)
+    {
+        abort_unless(config('password_login.enabled'), 404);
+
+        // 防爆破：同 IP 每分钟 5 次
+        $key = 'password-login-change:'.$request->ip();
+        if (RateLimiter::tooManyAttempts($key, 5)) {
+            return response()->json(['message' => '尝试过于频繁，请稍后再试'], 429)
+                ->withHeaders(['Retry-After' => (string) RateLimiter::availableIn($key)]);
+        }
+        RateLimiter::hit($key, 60);
+
+        $data = $request->validate([
+            'current_password' => 'required|string',
+            'new_password' => 'required|string|min:'.PasswordLoginService::MIN_LENGTH.'|max:128|confirmed',
+        ]);
+
+        $service = app(PasswordLoginService::class);
+        if (! $service->verify($data['current_password'])) {
+            return response()->json(['message' => '当前密码不正确'], 422);
+        }
+
+        $service->setPassword($data['new_password']);
+        RateLimiter::clear($key);
+
+        return response()->json(['message' => '密码已修改，其他登录会话已失效']);
     }
 }

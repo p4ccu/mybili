@@ -51,3 +51,30 @@ export const testMailConnection = () => {
         body: JSON.stringify({}),
     }).then((res) => res.json());
 };
+
+/** 密码登录（非 SSO）状态：设置页据此显示/隐藏"修改密码"卡片（未开启恒 false） */
+export const getPasswordLoginStatus = () => {
+    return fetch('/api/settings/password-login/status').then((res) => res.json());
+};
+
+/** 修改密码登录密码（需当前密码；功能未开启时后端 404） */
+export const changePasswordLogin = async (currentPassword: string, newPassword: string) => {
+    const res = await fetch('/api/settings/password-login', {
+        method: 'POST',
+        headers: {
+            'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+            current_password: currentPassword,
+            new_password: newPassword,
+            new_password_confirmation: newPassword,
+        }),
+    });
+    const data = await res.json();
+    if (!res.ok) {
+        const err: any = new Error(data.message ?? 'Failed to change password');
+        err.errors = data.errors;
+        throw err;
+    }
+    return data;
+};

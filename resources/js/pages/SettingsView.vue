@@ -724,7 +724,78 @@
             </div>
 
 
-            <div class="text-center">
+            <!-- 安全设置分组（密码登录，非 SSO）：仅 PASSWORD_LOGIN_ENABLED=true 时显示 -->
+            <div v-show="tab === 'security'" v-if="passwordLoginEnabled" class="space-y-6 mb-6">
+                <!-- 修改登录密码 -->
+                <div class="bg-white rounded-lg shadow-lg p-6">
+                    <h2 class="text-xl font-semibold mb-2 text-gray-800">
+                        <span class="inline-flex items-center">
+                            <svg class="w-5 h-5 mr-2 text-purple-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                                    d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z"></path>
+                            </svg>
+                            {{ t('settings.security.loginPasswordTitle') }}
+                        </span>
+                    </h2>
+                    <p class="text-sm text-gray-500 mb-6 border-b border-gray-200 pb-4">{{ t('settings.security.loginPasswordSubtitle') }}</p>
+
+                    <div class="max-w-md space-y-4">
+                        <div>
+                            <label class="block text-sm font-medium text-gray-700 mb-1">
+                                {{ t('settings.security.currentPassword') }}<span class="text-red-500 ml-1">*</span>
+                            </label>
+                            <input v-model="pwdForm.current" type="password" autocomplete="current-password"
+                                class="w-full px-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-purple-500 focus:border-purple-500 transition duration-200 text-sm"
+                                :placeholder="t('settings.security.currentPasswordPlaceholder')" />
+                        </div>
+                        <div>
+                            <label class="block text-sm font-medium text-gray-700 mb-1">
+                                {{ t('settings.security.newPassword') }}<span class="text-red-500 ml-1">*</span>
+                            </label>
+                            <input v-model="pwdForm.next" type="password" autocomplete="new-password"
+                                class="w-full px-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-purple-500 focus:border-purple-500 transition duration-200 text-sm"
+                                :placeholder="t('settings.security.newPasswordPlaceholder')" />
+                            <p class="text-xs text-gray-400 mt-1">{{ t('settings.security.passwordMin') }}</p>
+                        </div>
+                        <div>
+                            <label class="block text-sm font-medium text-gray-700 mb-1">
+                                {{ t('settings.security.confirmPassword') }}<span class="text-red-500 ml-1">*</span>
+                            </label>
+                            <input v-model="pwdForm.confirm" type="password" autocomplete="new-password"
+                                class="w-full px-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-purple-500 focus:border-purple-500 transition duration-200 text-sm"
+                                :placeholder="t('settings.security.confirmPasswordPlaceholder')" />
+                        </div>
+                        <button @click="changePasswordHandler" :disabled="pwdChanging"
+                            class="w-full md:w-auto bg-gradient-to-r from-purple-500 to-pink-500 text-white py-3 px-8 rounded-lg hover:from-purple-600 hover:to-pink-600 focus:ring-2 focus:ring-purple-500 focus:ring-offset-2 transition duration-200 font-medium shadow-lg disabled:opacity-60 disabled:cursor-not-allowed">
+                            {{ pwdChanging ? t('settings.security.changing') : t('settings.security.changeButton') }}
+                        </button>
+                    </div>
+                </div>
+
+                <!-- 退出登录 -->
+                <div class="bg-white rounded-lg shadow-lg p-6">
+                    <div class="flex flex-col md:flex-row md:items-center md:justify-between gap-4">
+                        <div class="flex items-start space-x-3">
+                            <div class="p-2 bg-red-100 rounded-lg flex-shrink-0">
+                                <svg class="w-5 h-5 text-red-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                                        d="M17 16l4-4m0 0l-4-4m4 4H7m6 4v1a3 3 0 01-3 3H6a3 3 0 01-3-3V7a3 3 0 013-3h4a3 3 0 013 3v1"></path>
+                                </svg>
+                            </div>
+                            <div>
+                                <h3 class="text-lg font-semibold text-gray-800">{{ t('settings.security.logoutTitle') }}</h3>
+                                <p class="text-sm text-gray-600">{{ t('settings.security.logoutDesc') }}</p>
+                            </div>
+                        </div>
+                        <button @click="logoutHandler"
+                            class="md:flex-shrink-0 border border-red-200 text-red-600 hover:bg-red-50 py-2.5 px-6 rounded-lg transition duration-200 font-medium">
+                            {{ t('settings.security.logoutButton') }}
+                        </button>
+                    </div>
+                </div>
+            </div>
+
+            <div class="text-center" v-show="tab !== 'security'">
                 <button @click="saveSettingHandler"
                     class="bg-gradient-to-r from-purple-500 to-pink-500 text-white py-3 px-8 rounded-lg hover:from-purple-600 hover:to-pink-600 focus:ring-2 focus:ring-purple-500 focus:ring-offset-2 transition duration-200 text-lg font-medium shadow-lg">
                     {{ t('settings.saveSettings') }}
@@ -759,7 +830,8 @@
 
 <script lang="ts" setup>
 import { getFavList } from '@/api/fav';
-import { getSettings, saveSettings, getScheduledTasks, testTelegramConnection as testTelegramAPI, testMailConnection as testMailAPI } from '@/api/settings';
+import { getSettings, saveSettings, getScheduledTasks, testTelegramConnection as testTelegramAPI, testMailConnection as testMailAPI, getPasswordLoginStatus, changePasswordLogin as changePasswordLoginAPI } from '@/api/settings';
+import { withBase } from '@/lib/url';
 import { onMounted, ref, nextTick } from 'vue';
 import { useI18n } from 'vue-i18n';
 
@@ -879,6 +951,46 @@ const buildTabs = () => {
         { key: 'transcode', label: t('settings.groups.transcode') },
         { key: 'notify', label: t('settings.groups.notify') },
     ];
+    // 安全分组（密码登录，非 SSO）：仅功能开启时出现，未开启整组隐藏
+    if (passwordLoginEnabled.value) {
+        tabs.value.push({ key: 'security', label: t('settings.groups.security') });
+    }
+};
+
+// ===== 密码登录（非 SSO）：安全分组（仅 PASSWORD_LOGIN_ENABLED=true 显示） =====
+const passwordLoginEnabled = ref(false);
+const pwdChanging = ref(false);
+const pwdForm = ref({ current: '', next: '', confirm: '' });
+
+const changePasswordHandler = async () => {
+    if (!pwdForm.value.current) {
+        showNotification(t('settings.security.currentRequired'), true);
+        return;
+    }
+    if ((pwdForm.value.next || '').length < 8) {
+        showNotification(t('settings.security.passwordMin'), true);
+        return;
+    }
+    if (pwdForm.value.next !== pwdForm.value.confirm) {
+        showNotification(t('settings.security.passwordMismatch'), true);
+        return;
+    }
+
+    pwdChanging.value = true;
+    try {
+        await changePasswordLoginAPI(pwdForm.value.current, pwdForm.value.next);
+        pwdForm.value = { current: '', next: '', confirm: '' };
+        showNotification(t('settings.security.changed'));
+    } catch (e: any) {
+        const detail = e?.message ? '：' + e.message : '';
+        showNotification(t('settings.security.changeFailed') + detail, true);
+    } finally {
+        pwdChanging.value = false;
+    }
+};
+
+const logoutHandler = () => {
+    window.location.href = withBase('/auth/logout');
 };
 
 // ===== 邮件推送配置（第22项） =====
@@ -977,6 +1089,13 @@ const testTelegramConnection = async () => {
 
 onMounted(()=>{
     buildTabs();
+
+    // 密码登录（非 SSO）状态：开启时追加"安全"分组，未开启则整组隐藏（含修改密码入口）
+    getPasswordLoginStatus().then((data) => {
+        passwordLoginEnabled.value = !!data?.enabled;
+        buildTabs();
+    }).catch(() => { /* 状态获取失败按未开启处理，界面不显示入口 */ });
+
     getFavList().then((data)=>{
         availableCollections.value = data.map((item:any)=>({
             id: item.id,
