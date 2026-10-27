@@ -9,6 +9,12 @@ Route::get('/auth/sso/redirect', [SsoController::class, 'redirect']);
 Route::get('/auth/sso/callback', [SsoController::class, 'callback'])->name('sso.callback');
 Route::get('/auth/sso/logout', [SsoController::class, 'logout']);
 
+// 密码登录（非 SSO 的简单访问密码）：PASSWORD_LOGIN_ENABLED=true 时由门禁跳转至此，
+// 默认关闭 → 404，主站零行为变化。登录成功签发与 SSO 同款 sso_ticket 票据
+Route::get('/auth/login', [\App\Http\Controllers\PasswordLoginController::class, 'show'])->name('password-login');
+Route::post('/auth/login', [\App\Http\Controllers\PasswordLoginController::class, 'login']);
+Route::get('/auth/logout', [\App\Http\Controllers\PasswordLoginController::class, 'logout']);
+
 // SSO 降级本地登录（隐藏应急通道）：须带 ?local=true 激活，无参数 404，主站零提示
 Route::get('/auth/local', [\App\Http\Controllers\LocalLoginController::class, 'show']);
 Route::post('/auth/local', [\App\Http\Controllers\LocalLoginController::class, 'login']);

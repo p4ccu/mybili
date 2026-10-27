@@ -2,6 +2,7 @@
 
 namespace App\Http\Middleware;
 
+use App\Services\PasswordLoginService;
 use App\Services\SsoTicket;
 use App\Services\SsoUrl;
 use Closure;
@@ -9,25 +10,29 @@ use Illuminate\Http\Request;
 use Symfony\Component\HttpFoundation\Response;
 
 /**
- * SSO 单点登录门禁（第 SSO 项）。
+ * 登录门禁（SSO 单点登录 + 密码登录，两者共用一套票据）。
  *
  * 行为矩阵：
- *  - SSO_ENABLED 未开启：直接放行（向后兼容，零行为变化）；
- *  - /auth/sso/* 路径：放行（登录流程自身）；
+ *  - SSO_ENABLED 与 PASSWORD_LOGIN_ENABLED 都未开启：直接放行
+ *    （向后兼容，零行为变化，兼容旧版本向上自动升级）；
+ *  - /auth/* 路径：放行（SSO 流程端点 + 本地应急登录 + 密码登录）；
  *  - 携带有效 sso_ticket cookie：放行（web 与 api 组通用，票据不依赖 session）；
- *  - 未登录访问页面：302 → /auth/sso/redirect（返回地址记入 intended）；
- *  - 未登录访问 API：401 JSON 附 sso_redirect，由前端/调用方跳转登录。
+ *    其中密码登录票据（sub=password）额外比对密码指纹，改密后旧票据立即失效；
+ *  - 未登录访问页面：302 → SSO 开启时跳 /auth/sso/redirect，否则跳 /auth/login；
+ *  - 未登录访问 API：401 JSON 附 sso_redirect/login_redirect，由前端跳转登录。
  */
 class EnsureSsoAuthenticated
 {
     public function handle(Request $request, Closure $next): Response
     {
-        if (! config('sso.enabled')) {
+        $ssoEnabled = (bool) config('sso.enabled');
+        $passwordLoginEnabled = (bool) config('password_login.enabled');
+        if (! $ssoEnabled && ! $passwordLoginEnabled) {
             return $next($request);
         }
 
         $path = $request->path();
-        // auth/* 全放行：SSO 流程端点 + 降级本地登录（应急通道）
+        // auth/* 全放行：SSO 流程端点 + 本地应急登录 + 密码登录
         if (str_starts_with($path, 'auth/')) {
             return $next($request);
         }
@@ -36,15 +41,29 @@ class EnsureSsoAuthenticated
             return $next($request);
         }
 
-        if (SsoTicket::verify($request->cookie(SsoTicket::COOKIE))) {
+        $user = SsoTicket::verify($request->cookie(SsoTicket::COOKIE));
+        // 密码登录票据绑定密码指纹：改密/轮换后旧票据立即失效（无需等 TTL）。
+        // 指纹比对为一次小文件读取 + 内存 SHA-256（仅密码票据且功能开启时发生），
+        // 远小于请求生命周期本身的开销，对大库/高并发场景无磁盘压力
+        if ($user && $passwordLoginEnabled && ($user['sub'] ?? '') === 'password') {
+            $fingerprint = app(PasswordLoginService::class)->fingerprint();
+            if ($fingerprint === '' || ! hash_equals($fingerprint, (string) ($user['pwd'] ?? ''))) {
+                $user = null;
+            }
+        }
+        if ($user) {
             return $next($request);
         }
 
         // 子路径感知：登录入口与回跳目标都必须带 base 前缀（如 /mybili），
         // 否则 nginx 剥前缀部署下 Location 丢失前缀 → 404
-        $redirect = SsoUrl::to('/auth/sso/redirect');
+        $redirect = $ssoEnabled ? SsoUrl::to('/auth/sso/redirect') : SsoUrl::to('/auth/login');
         if ($request->expectsJson() || str_starts_with($path, 'api/')) {
-            return response()->json(['message' => 'Unauthenticated.', 'sso_redirect' => $redirect], 401);
+            return response()->json([
+                'message' => 'Unauthenticated.',
+                'sso_redirect' => $redirect,
+                'login_redirect' => $redirect,
+            ], 401);
         }
 
         // 手工记录 intended（redirect()->guest 存的是剥前缀后的 fullUrl，子路径部署会丢前缀）

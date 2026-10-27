@@ -14,16 +14,25 @@ final class SsoTicket
     public const COOKIE = 'sso_ticket';
 
     /**
-     * 签发票据：base64(json{sub,name,email,exp}) + "." + HMAC-SHA256。
+     * 签发票据：base64(json{sub,name,email,exp[,pwd]}) + "." + HMAC-SHA256。
+     *
+     * 可选 pwd 声明：密码登录（非 SSO）票据携带密码指纹，
+     * 改密后旧票据立即失效（由 EnsureSsoAuthenticated 逐请求比对）；
+     * SSO 票据不携带，行为不变。
      */
     public static function make(array $user, int $ttlHours): string
     {
-        $payload = base64_encode((string) json_encode([
+        $data = [
             'sub' => (string) ($user['sub'] ?? ''),
             'name' => (string) ($user['name'] ?? ''),
             'email' => (string) ($user['email'] ?? ''),
             'exp' => time() + max(1, $ttlHours) * 3600,
-        ], JSON_UNESCAPED_UNICODE));
+        ];
+        if (isset($user['pwd'])) {
+            $data['pwd'] = (string) $user['pwd'];
+        }
+
+        $payload = base64_encode((string) json_encode($data, JSON_UNESCAPED_UNICODE));
 
         return $payload.'.'.hash_hmac('sha256', $payload, self::key());
     }
