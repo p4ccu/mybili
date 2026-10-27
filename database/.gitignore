@@ -1,1 +1,4 @@
 *.sqlite*
+
+# 密码登录本地密码文件（开发环境生成，生产位于持久化卷）
+password-login.txt
