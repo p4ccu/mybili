@@ -20,6 +20,11 @@ services:
             REDIS_DB: 3
             DB_CONNECTION: sqlite
             DB_DATABASE: /data/database.sqlite
+            # ===== 密码登录（非 SSO，可选）：默认关闭，详见 docs/password-login.md =====
+            # PASSWORD_LOGIN_ENABLED: "true"
+            # PASSWORD_LOGIN_FILE: /data/password-login.txt   # 密码文件（持久化卷内）
+            # PASSWORD_LOGIN_TTL_HOURS: 24                    # 登录有效期（小时）
+            # PASSWORD_LOGIN_BASE_PATH: /mybili               # 子路径部署前缀（根部署留空）
     redis:
         image: redis
         volumes:

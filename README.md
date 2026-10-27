@@ -144,6 +144,23 @@ https://github.com/ellermister/mybili-cookie
 - **视频下载**：允许触发视频文件下载
 
 
+### 🔐 4. 访问密码（可选）
+
+公网暴露时建议开启简单的密码登录（非 SSO），默认关闭、零行为变化：
+
+```yaml
+environment:
+    PASSWORD_LOGIN_ENABLED: "true"
+```
+
+- 开启后访问任意页面先跳转 `/auth/login` 登录（初始密码用
+  `php artisan app:password-login` 查看，保存在本地持久化目录，升级不丢）
+- 登录后可在 **设置 → 安全** 修改密码（未开启时该分组隐藏）
+- 子路径部署（nginx 剥前缀）另需 `PASSWORD_LOGIN_BASE_PATH=/mybili`
+
+详见 [docs/password-login.md](./docs/password-login.md)。
+
+
 ## 🔄 更新说明
 
 你可以在 github 或 docker hub 检视如果存在新版本，可以直接通过拉取最新镜像进行更新。
