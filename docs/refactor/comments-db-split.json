@@ -1,0 +1,15 @@
+{
+    "created_at": "2026-10-24 00:29:34",
+    "source": "\/data\/database.sqlite",
+    "target": "\/data\/comments.sqlite",
+    "tables": {
+        "comments": 8413489,
+        "comment_users": 3068156,
+        "emotes": 24903
+    },
+    "copied": {
+        "comments": 8413529,
+        "comment_users": 3068168,
+        "emotes": 24903
+    }
+}

@@ -1,0 +1,11 @@
+CREATE TABLE "comments" ("id" integer primary key autoincrement not null, "video_id" integer not null, "rpid" integer not null, "oid" integer not null, "mid" integer not null, "uname" varchar not null, "avatar" varchar not null, "content" text not null, "like" integer not null default '0', "root" integer not null default '0', "parent" integer not null default '0', "ctime" datetime, "created_at" datetime, "updated_at" datetime, "pictures" text, "emotes" text, "is_top" tinyint(1) not null default '0');
+CREATE TABLE sqlite_sequence(name,seq);
+CREATE TABLE "emotes" ("id" integer primary key autoincrement not null, "url_hash" varchar not null, "filename" varchar not null, "text" varchar, "created_at" datetime, "updated_at" datetime);
+CREATE TABLE "comment_users" ("mid" integer not null, "uname" varchar not null default '', "avatar" varchar not null default '', "updated_at" datetime, primary key ("mid"));
+CREATE INDEX "comments_video_id_root_like_index" on "comments" ("video_id", "root", "like");
+CREATE UNIQUE INDEX "comments_rpid_unique" on "comments" ("rpid");
+CREATE UNIQUE INDEX "emotes_url_hash_unique" on "emotes" ("url_hash");
+CREATE INDEX "idx_video_root_top_like" on "comments" ("video_id", "root", "is_top", "like");
+CREATE INDEX "idx_root_like" on "comments" ("root", "like");
+CREATE INDEX "emotes_text_index" on "emotes" ("text");
+CREATE INDEX "comments_mid_index" on "comments" ("mid");
