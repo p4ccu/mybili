@@ -11,9 +11,9 @@
 4. **认证不是用户表登录**：API 门禁使用 `sso_ticket` HMAC cookie（SSO / 密码登录 / 隐藏本地登录共用），不是 Laravel Auth session（`app/Http/Middleware/EnsureSsoAuthenticated.php`）。
 5. **API 组没有 CSRF**：`routes/api.php` 路由处于 Laravel `api` 组，不挂 `ValidateCsrfToken`；`routes/web.php` 的表单登录页使用 `@csrf`（`resources/views/auth/*.blade.php`）。
 6. **`/storage/*` 由 Caddy 直接托管**：`deploy/Caddyfile:15-18/39-42` 的 `file_server` 直接服务 `public/storage`，不经过 Laravel/PHP；视频 Range 由该静态文件服务承担，应用代码无 Range 处理逻辑（全局搜索无 `Content-Range`/`Accept-Ranges` 处理器）。
-7. **`GET /api/system/media-usage` 当前是坏路由**：`SystemController@getMediaUsage` 调用了 `SystemService::getMediaUsage()`，但 `app/Services/SystemService.php` 全文 107 行没有该方法（全局搜索 `function getMediaUsage` 仅控制器 1 处），运行时会抛 `BadMethodCallException`/500；前端 `resources/js/api/system.ts:27-29` 导出但页面未调用。
+7. **`GET /api/system/media-usage` 当前是坏路由**：`SystemController@getMediaUsage` 调用了 `SystemService::getMediaUsage()`，但 `app/Services/SystemService.php` 全文 107 行没有该方法（全局搜索 `function getMediaUsage` 仅控制器 1 处），运行时会抛 `Error: Call to undefined method`（未定义方法，500）；前端 `resources/js/api/system.ts:27-29` 导出但页面未调用。**Go 重构决策（已确认）：前端未调用，移除该路由，不实现。**
 8. **`settings` GET 不暴露 Cookie/安装时间**：`GET /api/settings` 只返回预设白名单中的键；`cookies_content` 只能通过 Cookie 上传接口写入，`installed_datetime` 由迁移命令写入（`app/Http/Controllers/SettingsController.php:17-99`）。
-9. **排除规则存在代码与校验不一致**：`duration_video_exclude`/`duration_video_part_exclude` 校验允许 `120min`，但 `DownloadFilterService` 只处理 `off/30min/60min/custom`（`SettingsController.php:160-166` vs `app/Services/DownloadFilterService.php:104-146`）；`size_exclude.custom_size` 消费端按 **GB** 乘数计算（`DownloadFilterService.php:57-59`），前端提示文案偏 MB（`resources/js/pages/SettingsView.vue:243`）。Go 复制行为时需明确取舍。
+9. **排除规则存在代码与校验不一致**：`duration_video_exclude`/`duration_video_part_exclude` 校验允许 `120min`，但 `DownloadFilterService` 只处理 `off/30min/60min/custom`（`SettingsController.php:160-166` vs `app/Services/DownloadFilterService.php:104-146`）；`size_exclude.custom_size` 消费端按 **GB** 乘数计算（`DownloadFilterService.php:57-59`），前端提示文案偏 MB（`resources/js/pages/SettingsView.vue:243`）。**Go 重构决策（已确认）：修复为 `120min` = `7200s` 分支；`custom_size` 按 MB 解释并接入过滤链；`name_exclude` 提前到下载入队前检查（同时保留执行期检查）。**
 10. **模型与 schema 存在历史字段差异**：`Subscription` 模型 `$fillable` 含 `season_id`、`FavoriteService` 读取 `fid`/`mid`/`intro` 等 schema 中不存在的列，取值回落为 `null`/空串（`app/Models/Subscription.php:15`、`app/Services/VideoManager/FavoriteService.php:135-146`）。Go 侧以真实 SQLite schema 为唯一写入约束。
 
 ---
@@ -643,14 +643,14 @@
 
 ---
 
-## 7. 审计结论与待确认项（供 Go 实现对齐）
+## 7. 审计结论与已确认决策（供 Go 实现对齐）
 
-1. **`GET /api/system/media-usage`**：必须确认期望响应结构；当前 PHP 代码为坏路由（§5.4.2），前端未实际调用。
-2. **排除规则 `120min` / `custom_size` 单位**：当前校验与消费不一致（§0-9、§3.2）；Go 需明确按「现有运行时实际行为」还是按「校验意图」修复。
-3. **`comment_download_config` 未保存时的调度默认值差异**：API 展示 `incremental=20`，调度器原始读取时未传 `--incremental`（§3.4）；Go 定时任务需决定对齐调度器实际行为还是统一默认值。
+1. **`GET /api/system/media-usage`**：当前 PHP 代码为坏路由（§5.4.2），前端未实际调用。**Go 决策（已确认）：移除该路由，不实现。**
+2. **排除规则 `120min` / `custom_size` 单位**：当前校验与消费不一致（§0-9、§3.2）。**Go 决策（已确认）：修复——`120min` 按 7200 秒排除；`size_exclude.custom_size` 按 MB 解释并接入过滤链；`name_exclude` 提前到入队前检查。**
+3. **`comment_download_config` 未保存时的调度默认值差异**：API 展示 `incremental=20`，调度器原始读取时未传 `--incremental`（§3.4）。**Go 决策（已确认）：统一默认值——未保存时按 API 预设（含 `incremental=20`、`auto_update=true`、`percent=3`）执行并传 `--incremental=20`；轮询中 `incremental=0/空` 时改用自适应（传 null，不再传 `localCount+0`）。**
 4. **`FavoriteService` / `SubscriptionService` 旧字段读取**：`favorite_lists` 的 `intro/fid/mid`、`subscriptions` 的 `season_id/upper_id` 不在真实 schema；Go 只能按真实列建表，API 兼容字段按现实际空值/null 返回。
-5. **`/storage/*` 公开直出**：当前 Caddy 无鉴权；若 Go 统一处理静态文件，需同时实现 Range、`base_path` 前缀一致性以及是否延续公开访问策略（现有契约未鉴权）。
+5. **`/storage/*` 公开直出**：当前 Caddy 无鉴权；若 Go 统一处理静态文件，需同时实现 Range、`base_path` 前缀一致性以及是否延续公开访问策略（现有契约未鉴权）。**Go 决策（已确认）：保持不鉴权；实现 Range 与 base_path 前缀一致性。**
 6. **前端无 401 全局处理**：保持页面入口 302 跳登录（web 门禁）是前端零修改前提；API 401 JSON 的 `sso_redirect/login_redirect` 目前前端不消费。
-7. **`Subscription.vue` 创建/更新的 Content-Type 缺失**：前端实际以 `text/plain` 发送 JSON；Go 反序列化需兼容（或后端按原始 body 尝试 JSON 解析）。
+7. **`Subscription.vue` 创建/更新的 Content-Type 缺失**：前端实际以 `text/plain` 发送 JSON。**Go 决策（已确认）：兼容无 JSON Content-Type 的裸 JSON body（按原始 body 尝试 JSON 解析）。**
 8. **`GET /api/videos/{id}/comments` 与 `/replies` 分页 URL**：Laravel 生成的绝对 `next_page_url` 依赖前端 `apiUrl` 归一化；Go 需保持字段名及分页行为（`page`、`per_page`）不变。
 

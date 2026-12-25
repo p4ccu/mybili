@@ -66,7 +66,7 @@
 - **只检查文件是否存在**，不解析内容；0 字节、非法 JSON、空对象文件同样会激活拆分。
 - 激活时：`comments_db()` 返回 `DB::connection('sqlite_comments')`；`Comment`/`CommentUser`/`Emote` 通过 `UsesCommentsDatabase::getConnectionName()` 返回 `sqlite_comments`；未激活时返回主库默认连接（`parent::getConnectionName()` / `config('database.default')`）。
 - `Danmaku`、`DanmakuFile` **没有**该 trait，永远走默认主库连接（即使拆分激活）。
-- 原生查询必须显式走 `comments_db()`；`DownloadAllComments`、`CommentsBackfillUsers`、`CommentsReclaimSpace` 等命令中仍存在 `DB::select/DB::affectingStatement/DB::table`（默认连接）与 `comments_db()` 混用，属于已知不一致（见 §4）。
+- 原生查询必须显式走 `comments_db()`；`DownloadAllComments`、`CommentsBackfillUsers`、`CommentsReclaimSpace` 等命令中仍存在 `DB::select/DB::affectingStatement/DB::table`（默认连接）与 `comments_db()` 混用，属于已知不一致（见 §4）。**Go 决策（已确认）：所有评论原生查询统一走权威评论库（`comments.sqlite`，标记不存在时回落主库），并对 DB busy/locked 做有限重试+退避。**
 - **主库旧表**在拆分激活后仍保留（`schema_database.sql` 有 3 张同名表，含 FK）；`app:archive-legacy-comments --execute --drop` 可在校验后删除。删除后若强制回滚（`--force`）会读不到表。`comments` 拆分副本由 `SplitCommentsDb::stripForeignKeyClauses()` 去除 `FOREIGN KEY ... REFERENCES ...` 子句后建表（`SplitCommentsDb.php` 的 `recreateTargetSchema`）。
 - 主库 `comments` 的 FK `ON DELETE CASCADE` 只作用于主库旧表；拆分激活后直接从主库删 `videos` **不会**级联删除 `comments.sqlite` 中评论，必须依赖应用层 `VideoService::purgeVideoData()`（其 `Comment::where('video_id',...)->delete()` 走 `Comment` 模型路由）或对应清理命令。
 - **跨进程/长驻注意**：标记状态静态缓存不跨进程共享；Web worker（Octane/FrankenPHP worker）不会自动感知 CLI 写入/删除标记，需重启或调用 flush。切换/回滚命令本身在写入/删除标记后调用 `comments_db_split_flush()`，只影响其自身进程。
@@ -673,7 +673,7 @@
   - `stat_comments` = `Comment::count()`，`stat_emotes` = `Emote::count()`（`CalculateSystemStats` 中均经模型路由 → 拆分激活时统计 `comments.sqlite`）；默认缓存值 `0`（未跑过统计或无缓存）。
   - 模型事件（`AppServiceProvider::boot`）：`Comment::created/deleted` → `Cache::increment/decrement('stat_comments')`；`Emote::created/deleted` → `stat_emotes`；`Danmaku::created/deleted` → `stat_danmaku`（仅 `Danmaku` 模型事件；`DanmakuFileStore::save` 的 `Danmaku::query()->delete()`、`DanmakuFile::updateOrCreate` 不触发这些缓存增减）。批量 `Comment::query()->delete()`（永久删视频）、`Comment::upsert`（下载评论）同样不触发 `Comment` 事件 → 缓存数可能短暂偏离真实值，需运行统计命令刷新。
   - `db_size` 由 `liveDatabaseSize()` 实时读取**默认主库** SQLite `PRAGMA page_count * page_size`（不合并 `comments.sqlite` 文件大小；非 SQLite 回退 `database/database.sqlite` 文件大小或缓存 `stat_db_size`）；`database_version` 等其余字段属于系统模块。缓存值来自 Redis 等 store 时未做 `(int)` 强转（无 serializer 的 Redis 可能表现为数字字符串，前端 `toLocaleString()` 可处理；数据库 cache store 通常返回 int）。
-  - `GET /api/system/media-usage` 当前为坏路由（`SystemService::getMediaUsage()` 不存在，调用会抛 `BadMethodCallException`/500），与上方 `media_usage` 字段无关。
+  - `GET /api/system/media-usage` 当前为坏路由（`SystemService::getMediaUsage()` 不存在，调用会抛 `Error: Call to undefined method`/500），与上方 `media_usage` 字段无关；**Go 决策（已确认）：前端未调用，移除该路由**。
 
 ### 3.2 `POST /api/system/maintenance/run-command`（HTTP 维护入口）
 
@@ -772,7 +772,7 @@
    - `CommentsBackfillUsers` 的 `DB::select/DB::affectingStatement`、`CommentsReclaimSpace` 的 `DB::affectingStatement` 走默认主库连接；`CleanupOrphanData` 的 `Comment::whereNotIn(..., DB::table('videos')->select('id'))` 外层在 `comments.sqlite`、子查询引用 `videos`（该库无表）会报错；`DownloadAllComments` 常规模式 `whereDoesntHave('comments')` 在主库执行子查询（旧表）；`app:download-all-comments --status` 已显式规避（用 `comments_db()->table('comments')->distinct()->pluck('video_id')`）。Go 应统一所有评论三表原生访问走路由连接，并用 `comments.sqlite` 测试这些维护路径。
    - 归档 `--execute --drop` 删除主库旧表后，`split --rollback` 会被防呆拒绝（无 `--force`）；`--force` 回退将无旧表可读；归档 `--restore` 可恢复。
 5. **`CommentUser`/`Emote`/`Comment` 时间与类型**：未显式 cast 的时间列（`created_at`/`updated_at`、`CommentUser.updated_at`）按应用时区（`APP_TIMEZONE` 默认 `Asia/Shanghai`）解析并序列化为 **UTC ISO-8601**（`...Z`，6 位微秒）；`is_top` 为 bool；其余整型来自 SQLite 原生 int（PDO `ATTR_STRINGIFY_FETCHES=false`）。Go 若存 UTC/本地时间需输出同格式（前端 `new Date()` 可解析 ISO；不要输出 Unix 给 `ctime`）。
-6. **表情解析缓存与双路径**：`EmoteResolver` 是进程级单例（长驻 worker 下新表情/更新表情不会自动生效）；`expand()` 跳过解析不到 key；`toDualPaths()` 当前使 `webp===raw`（`.webp` 时都指 `{base}.webp`，非 `.webp` 时都指原扩展名文件）；`comments` 行内旧映射压缩后 `raw` 原图信息丢失；空映射输出 `[]` 而非 `{}`。Go 需明确是否修复这些语义。
+6. **表情解析缓存与双路径**：`EmoteResolver` 是进程级单例（长驻 worker 下新表情/更新表情不会自动生效）；`expand()` 跳过解析不到 key；`toDualPaths()` 当前使 `webp===raw`（`.webp` 时都指 `{base}.webp`，非 `.webp` 时都指原扩展名文件）；`comments` 行内旧映射压缩后 `raw` 原图信息丢失；空映射输出 `[]` 而非 `{}`。**Go 决策（已确认）：保持原样，不列为行为改进**（含 `CommentImageService::processEmotes` 缓存分支现状，见规则 04 §4.5）。
 7. **`GET /api/danmaku`**：
    - 文件路径由 `DANMAKU_PATH` + `cid.json.gz` 推导（不用 `danmaku_files.path`）；文件缺失/损坏静默返回 `[]`（仅日志），不返回 404。
    - 合并文本：`danmaku` 遗留行后覆盖同 id 值；`danmaku_files.count/updated_at` 只进 ETag；ETag 依赖元数据而非文件内容/大小/mtime（若文件被手工替换而索引未更新，ETag 不变）。
@@ -782,7 +782,7 @@
 8. **读接口与只读开关/写接口不对称**：`refresh` 403；`update-danmaku`/`update-comments` 不检查只读且无 body 校验、不返回 `parts_queued`；`refresh` 不捕获队列异常（500）而 update* 捕获为 HTTP 200 `code=500`；`update*` 找不到视频是 HTTP 200 `code=404`；`refresh` 是 HTTP 404 JSON `{"message":""}`；`refresh` 对音频/无 parts 返回 HTTP 200 `code=1`。
 9. **异步任务与 settings**：`DownloadCommentsJob` 读 `download_comments_enabled`（`?? 'on'`，strict `!== 'on'` 跳过）；`DownloadDanmakuAction` 读 `fav_time_exclude`/`fav_exclude`（缺失处理不对称）；`danmaku_download_enabled` 只控制事件监听器不控制手动接口/`app:danmaku-download`；`DownloadCommentsAction` 不更新 `videos.comments_updated_at`；`DownloadDanmakuAction` 更新 `video_parts.danmaku_downloaded_at`；`DownloadDanmakuJob` 手动 `onQueue('fast')` 覆盖构造默认 `slow`，`refresh` 不覆盖（`slow`）+ 每分钟延迟。
 10. **统计缓存口径**：`stat_comments`/`stat_emotes`/`stat_danmaku` 依赖模型事件；`upsert`/bulk delete/`DanmakuFileStore` 操作不触发，故 `GET /api/system/info` 可能滞后实际值；`db_size` 仅主库不含 `comments.sqlite`；`CalculateSystemStats` 的 `stat_db_size` 与 `SystemService` 实时 `db_size` 算法不同（后者实时 `page_count*page_size`）。`app:calculate-system-stats` 生产建议定期跑（`system_stats` 定时任务默认每日 06:00 等，受 `scheduled_tasks` 配置影响）。
-11. **静态文件无鉴权**：`/storage/*` 由 Caddy 直接服务，不经过 Laravel 认证；`/storage/danmaku/{cid}.json.gz` 可被任意知道路径者下载；与 `EnsureSsoAuthenticated` 隔离。Go 反代/静态服务需决定是否保持。
+11. **静态文件无鉴权**：`/storage/*` 由 Caddy 直接服务，不经过 Laravel 认证；`/storage/danmaku/{cid}.json.gz` 可被任意知道路径者下载；与 `EnsureSsoAuthenticated` 隔离。**Go 决策（已确认）：保持不鉴权，并实现 Range 与 base_path 前缀一致性。**
 12. **`GET /api/videos/{id}/comments` 与 `/replies` 错误面**：无 404/422；空视频/空 root 一律空分页；`per_page` 非数字/负数 500；`per_page=0` 回退 15；`page` 非法回退 1；DB 连接/表缺失为 500 JSON。前端对错误无全局拦截/提示（评论组件只 console.error）。
 13. **前端已兼容但 Go 勿臆造字段**：响应无 `member`（前端 `reply.member?.uname` 回落 `'用户'`）、无 `rcount`（前端依次回退 `replies_count`/`replies.length`）、无 `video` 关系对象、Comment 无 `$hidden` 过滤；`CommentUser` 返回 `updated_at` 但无 `created_at`。`pictures`/`emotes` 的 `asset()` 形式随部署（根绝对 URL / 子路径根相对）变化，Go 需复用相同 base_path/asset 构造规则。
 

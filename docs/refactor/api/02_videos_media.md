@@ -1100,7 +1100,7 @@ Cache-Control: max-age=60, public
 
 - 查询：`Video::find($id)`（`database.sqlite.videos`，SoftDeletes 过滤）。
 - 投递：`DownloadCommentsJob::dispatch($video)->onQueue('fast')`（构造器默认 `comments` 队列，被覆盖为 **`fast`**；`$tries=3`、`$timeout=1800`、`$backoff=[60,300,600]`）。
-- 任务执行（`DownloadCommentsJob::handle`）：先读 `settings.download_comments_enabled`（`SettingsService::get`；缺省视为 `'on'`，非 `'on'` 直接跳过并写日志）；随后 `DownloadCommentsAction` 拉取评论写入评论三表（拆分激活时落 `comments.sqlite`，否则 `database.sqlite`），并更新 `videos.comments_updated_at`。本接口本身不同步写库。
+- 任务执行（`DownloadCommentsJob::handle`）：先读 `settings.download_comments_enabled`（`SettingsService::get`；缺省视为 `'on'`，非 `'on'` 直接跳过并写日志）；随后 `DownloadCommentsAction` 拉取评论写入评论三表（拆分激活时落 `comments.sqlite`，否则 `database.sqlite`），**不更新 `videos.comments_updated_at`**（仅 `app:download-all-comments` 轮询分支在 `DownloadAllComments.php:160-163` 更新；以源码与 `api/03_comments_danmaku.md:783` 为准）。本接口本身不同步写库。
 
 **5) 边界与异常**
 

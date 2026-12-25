@@ -44,7 +44,7 @@
 - **`FavController@reorder` 不校验 `ids`、不检查 `setting_read_only`、不触发缓存清理**；`ids` 非数组时静默返回成功（`FavController.php:75-92`）。
 - **`SubscriptionController@store` 无参数校验**：`type`/`url` 直接传给 `SubscriptionService::addSubscription`，非法 URL 抛 `\Exception` 未捕获（默认 500）；成功只返回 `{message}`，不返回新订阅 ID（`SubscriptionController.php:45-52`、`SubscriptionService.php:79-171`）。
 - **`SubscriptionController@update` 无参数校验**：`$request->all()` 直接 `fill()`；`Subscription::$fillable` 含 schema 不存在的 `season_id`（若传入会尝试写库导致 SQL 错误），而 `list_id`/`sort_order`/`cache_image` 不在 `$fillable` 会被忽略（`Subscription.php:15`、`SubscriptionService.php:190-195`）。
-- **前端 `Subscription.vue` 的创建/更新请求未设置 `Content-Type: application/json`**：`resources/js/api/subscription.ts:23-53` 使用 `JSON.stringify(data)` 但无 headers；Go 侧若要兼容前端零修改，应接受无 JSON Content-Type 的裸 JSON body（或保持 Laravel 当前行为）。
+- **前端 `Subscription.vue` 的创建/更新请求未设置 `Content-Type: application/json`**：`resources/js/api/subscription.ts:23-53` 使用 `JSON.stringify(data)` 但无 headers；**Go 决策（已确认）：兼容前端零修改，接受无 JSON Content-Type 的裸 JSON body（按原始 body 尝试 JSON 解析）。**
 
 
 ---
@@ -1042,7 +1042,7 @@ HTTP 实测订阅详情（`GET /api/fav/-1`）：
 
 ### 5.3 Go 实现必须保持/需确认的细节
 
-1. **`cover_info` 与 `cover_image` 双份输出**：PHP HTTP 响应同时返回 `cover_info`（对象/null）与 `cover_image`（数组/[]），且 Cover 对象内含 `pivot`；前端只读 `cover_info`/`cover`，不读 `cover_image`。Go 若追求逐字段一致需同时输出；若只保证前端兼容可省略 `cover_image`，但需在接口测试中明确。
+1. **`cover_info` 与 `cover_image` 双份输出**：PHP HTTP 响应同时返回 `cover_info`（对象/null）与 `cover_image`（数组/[]），且 Cover 对象内含 `pivot`；前端只读 `cover_info`/`cover`，不读 `cover_image`。**Go 决策（已确认）：保留双键（同时输出 `cover_info` 与 `cover_image`）**；Emby 生成遇到 `cover_info=null` 时安全跳过封面硬链接。
 2. **`cover` 字段在不同接口取值不同**：`GET /api/fav`、`GET /api/subscription`、`GET /api/subscription/{id}`、`PUT/PATCH /api/subscription/{id}` 的顶层 `cover` 是本地 URL（有封面时）；`GET /api/fav/{fav}` 顶层 `cover` 是原始远程 URL；`GET /api/fav/{id}/videos` 的 `cover` 是原始远程 URL、`cover_image_url` 是本地 URL；内嵌 `videos[].cover` 是本地 URL（有封面时）。
 3. **`FavoriteService` 详情 `description`/`fid`/`mid`/`season_id`**：`description` 收藏夹恒 `""`；`fid`/`mid` 收藏夹详情恒 `null`；`season_id` 订阅详情恒 `null`；Go 不应从 schema 外字段读取或报错。
 4. **`Subscription.total` 为 string、`last_check_at` 为 `"YYYY-MM-DD HH:MM"` 字符串**：前端 `Subscription` TS 类型虽写 number，但实际按字符串展示/使用；Go 需保持字符串格式（或确认前端可接受 number 后调整）。
